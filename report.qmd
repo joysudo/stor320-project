@@ -1,0 +1,57 @@
+1 QUESTION, BACKGROUND, AND SCENARIO
+Music popularity is influenced by an intangible variety of factors, from tempo and acousticness to timing of release to playlist placement. Millions around the world hold a vested interest in the ability to identify a song’s potential popularity. As record labels seek to identify new and emerging talent, artists must select lead singles in album launches, leading the livelihoods of industry employees to depend on a song’s ability to succeed. A model for early-stage track evaluation could challenge the way executives approach these decisions.
+
+The question of what predicts popularity is loaded, but not without statistical precedent. Streaming platforms rely on algorithms to predict a user’s favorite tracks, using acoustic and structural characteristics to determine whether songs exhibit clusteredness or mainstream appeal. The identification of musical attributes which correlate with popularity is overtly relevant to such recommendation systems.
+
+To answer the question of widespread streaming appeal, we investigate tracks listed on an industry-leading streaming platform. Our study seeks to address the question: To what extent can a song's popularity on Spotify be predicted using its acoustic and structural characteristics?
+
+2. Data and provenance. Identify the original source, observational unit, important variables, coverage, acquisition process, permissions, and limitations.
+
+2. DATA AND PROVENANCE
+The analysis utilizes a publicly available Spotify dataset obtained via Kaggle. Creators and maintainers initially compiled the dataset via the Spotify Web API, scraping the maximum number (1,000) of tracks across each of Spotify’s 114 seed genres. The compilation fetched track-level metadata via Spotify’s inbuilt /audio-features endpoint, providing access to 20 audio characteristics and structural metadata. Such data is publicly collected and licensed via the Open Data Commons Open Database License (ODbL) v1.0. The observational unit of the dataset is the individual Spotify track, uniquely identified by track_id after deduplication across overlapping genre lists.
+
+The coverage spans 114,000 initial track records across 114 genres, eventually narrowed to 89,741 unique tracks. The /audio-features endpoint fetches a variety of audio characteristics as variables: danceability, energy, acousticness, loudness, tempo, valence, speechiness, instrumentalness, and liveness. Spotify computes each of these values upon song upload, relying on algorithms to calculate an index between 1-100. In addition, structural and descriptive metadata is preserved, including duration_ms, key, mode, time_signature, explicit_content, track_genre, artists, album_name, and track_name.
+
+The dataset does not contain external drivers of popularity, including artist fanbase size, marketing budgets, playlist placements, and social media trends. Thus, any analysis is limited to popularity’s relationship with structural and audio characteristics. In addition, any model conclusion cannot account for the causation of popularity, which may generally be regarded as in part immaterial; this is a strictly correlational study. The dataset’s method of collection also must be taken into account, considering its net scraping of 1,000 tracks per genre necessarily overrepresents niche genres with low track counts. While this overcomes the effect of small sample sizes lowering test statistical power, it also means the data is not representative in its aggregate genre track counts.
+
+3. DATA AUDIT AND PREPARATION
+3. Data audit and preparation. Explain validation, missingness, cleaning, reshaping, joins, exclusions, and the decision to proceed or revise.
+
+The dataset was first audited across 114,000 rows. The dataset contains substantial cross-genre duplication as a feature, as hybrid tracks may be listed under multiple genres. With only 89,741 unique track_id values,
+
+```{python}
+import os
+import numpy as np
+import pandas as pd
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+mpl.rcdefaults()
+
+PALETTE = ['#68fa6d', '#10a9a3', '#006eb0', '#012f80']
+C_GREEN, C_TEAL, C_BLUE, C_NAVY = PALETTE
+CUSTOM_CMAP = LinearSegmentedColormap.from_list('custom_ocean', PALETTE[::-1], N=256)
+df = pd.read_csv('dataset.csv')
+if 'Unnamed: 0' in df.columns:
+    df = df.drop(columns=['Unnamed: 0'])
+
+# deduplication
+df_unique = df.drop_duplicates(subset=['track_id']).copy()
+df_unique['duration_min'] = df_unique['duration_ms'] / 60000.0
+df['duration_min'] = df['duration_ms'] / 60000.0
+```
+
+```{python}
+fig, ax = plt.subplots(1, 1, figsize=(8, 5))
+counts = [len(df), df['track_id'].nunique(), df['track_name'].nunique(), df['artists'].nunique()]
+labels = ['Total Rows', 'Unique Track IDs', 'Unique Track Names', 'Unique Artists']
+bars = ax.bar(labels, counts, color=PALETTE)
+ax.set_title('Dataset Cardinality & Track Duplication Across Genres')
+ax.set_ylabel('Count')
+ax.tick_params(axis='x', rotation=15)
+for bar in bars:
+    h = bar.get_height()
+    ax.text(bar.get_x() + bar.get_width() / 2, h + 1500, f'{int(h):,}', ha='center', va='bottom', fontsize=9)
+plt.tight_layout()
+plt.show()
+```
