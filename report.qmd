@@ -1,20 +1,49 @@
-1 QUESTION, BACKGROUND, AND SCENARIO
+---
+title: "STOR 320.3: Methods of Data Science | Final Report"
+author: "Arushi Raizada, Prisha Gautam, Joy Su, Smriti Kanan"
+format:
+  pdf:
+    pdf-engine: xelatex
+    documentclass: article
+    papersize: letter
+    fontsize: 11pt
+    mainfont: Times New Roman
+    geometry:
+      - margin=0.85in
+    colorlinks: false
+    toc: false
+    number-sections: false
+    keep-tex: false
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \AtBeginDocument{\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},breaklines,breakanywhere,breaknonspaceingroup,breaksymbolleft={},breaksymbolright={},breakanywheresymbolpre={},breakanywheresymbolpost={},fontsize=\small}}
+execute:
+  echo: true
+  cache: false
+  freeze: false
+  error: false
+  daemon: false
+jupyter: python3
+---
+
+
+# 1. QUESTION, BACKGROUND, AND SCENARIO
 Music popularity is influenced by an intangible variety of factors, from tempo and acousticness to timing of release to playlist placement. Millions around the world hold a vested interest in the ability to identify a song’s potential popularity. As record labels seek to identify new and emerging talent, artists must select lead singles in album launches, leading the livelihoods of industry employees to depend on a song’s ability to succeed. A model for early-stage track evaluation could challenge the way executives approach these decisions.
 
 The question of what predicts popularity is loaded, but not without statistical precedent. Streaming platforms rely on algorithms to predict a user’s favorite tracks, using acoustic and structural characteristics to determine whether songs exhibit clusteredness or mainstream appeal. The identification of musical attributes which correlate with popularity is overtly relevant to such recommendation systems.
 
 To answer the question of widespread streaming appeal, we investigate tracks listed on an industry-leading streaming platform. Our study seeks to address the question: To what extent can a song's popularity on Spotify be predicted using its acoustic and structural characteristics?
 
-2. Data and provenance. Identify the original source, observational unit, important variables, coverage, acquisition process, permissions, and limitations.
+# 2. DATA AND PROVENANCE
 
-2. DATA AND PROVENANCE
 The analysis utilizes a publicly available Spotify dataset obtained via Kaggle. Creators and maintainers initially compiled the dataset via the Spotify Web API, scraping the maximum number (1,000) of tracks across each of Spotify’s 114 seed genres. The compilation fetched track-level metadata via Spotify’s inbuilt /audio-features endpoint, providing access to 20 audio characteristics and structural metadata. Such data is publicly collected and licensed via the Open Data Commons Open Database License (ODbL) v1.0. The observational unit of the dataset is the individual Spotify track, uniquely identified by track_id after deduplication across overlapping genre lists.
 
 The coverage spans 114,000 initial track records across 114 genres, eventually narrowed to 89,741 unique tracks. The /audio-features endpoint fetches a variety of audio characteristics as variables: danceability, energy, acousticness, loudness, tempo, valence, speechiness, instrumentalness, and liveness. Spotify computes each of these values upon song upload, relying on algorithms to calculate an index between 1-100. In addition, structural and descriptive metadata is preserved, including duration_ms, key, mode, time_signature, explicit_content, track_genre, artists, album_name, and track_name.
 
 The dataset does not contain external drivers of popularity, including artist fanbase size, marketing budgets, playlist placements, and social media trends. Thus, any analysis is limited to popularity’s relationship with structural and audio characteristics. In addition, any model conclusion cannot account for the causation of popularity, which may generally be regarded as in part immaterial; this is a strictly correlational study. The dataset’s method of collection also must be taken into account, considering its net scraping of 1,000 tracks per genre necessarily overrepresents niche genres with low track counts. While this overcomes the effect of small sample sizes lowering test statistical power, it also means the data is not representative in its aggregate genre track counts.
 
-3. DATA AUDIT AND PREPARATION
+# 3. DATA AUDIT AND PREPARATION
 
 The dataset was first audited across 114,000 rows. The dataset contains substantial cross-genre duplication as a feature, as hybrid tracks may be listed under multiple genres. However, the dataset contained very little missingness (1 row with missing column values). The missing row was excluded from the dataset.
 
@@ -26,6 +55,23 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 mpl.rcdefaults()
+import seaborn as sns
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score, adjusted_rand_score
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
+from scipy.stats import kruskal
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    roc_auc_score,
+    ConfusionMatrixDisplay
+)
 
 PALETTE = ['#68fa6d', '#10a9a3', '#006eb0', '#012f80']
 C_GREEN, C_TEAL, C_BLUE, C_NAVY = PALETTE
@@ -63,10 +109,50 @@ plt.tight_layout()
 plt.show()
 ```
 
+The following figure shows the distribution of categorical variables found in the data, including explicit content, pitch, musical mode, and time signature. Very little variance is demonstrated in various fields, including explicit/non-explicit tracks and numbers of beats per measure.
+
+```{python}
+fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+
+# Explicit
+exp_counts = df_unique['explicit'].value_counts()
+axes[0, 0].bar(['Non-Explicit (False)', 'Explicit (True)'], exp_counts.values, color=[C_BLUE, C_GREEN])
+axes[0, 0].set_title('Explicit Content Breakdown')
+axes[0, 0].set_ylabel('Track Count')
+for i, v in enumerate(exp_counts.values):
+    axes[0, 0].text(i, v + 800, f'{v:,} ({v/len(df_unique)*100:.1f}%)', ha='center')
+
+# Mode (0 = Minor, 1 = Major)
+mode_counts = df_unique['mode'].value_counts().sort_index()
+axes[0, 1].bar(['Minor (0)', 'Major (1)'], mode_counts.values, color=[C_NAVY, C_TEAL])
+axes[0, 1].set_title('Musical Mode Distribution')
+axes[0, 1].set_ylabel('Track Count')
+for i, v in enumerate(mode_counts.values):
+    axes[0, 1].text(i, v + 800, f'{v:,} ({v/len(df_unique)*100:.1f}%)', ha='center')
+
+# Key
+pitch_names = ['C', 'C#/Db', 'D', 'D#/Eb', 'E', 'F', 'F#/Gb', 'G', 'G#/Ab', 'A', 'A#/Bb', 'B']
+key_counts = df_unique['key'].value_counts().sort_index()
+key_colors = [PALETTE[i % len(PALETTE)] for i in range(len(key_counts))]
+axes[1, 0].bar(pitch_names, key_counts.values, color=key_colors)
+axes[1, 0].set_title('Musical Key Distribution (Pitch Class)')
+axes[1, 0].set_ylabel('Track Count')
+
+# Time Signature
+ts_counts = df_unique['time_signature'].value_counts().sort_index()
+ts_colors = [PALETTE[i % len(PALETTE)] for i in range(len(ts_counts))]
+axes[1, 1].bar([str(k) for k in ts_counts.index], ts_counts.values, color=ts_colors)
+axes[1, 1].set_title('Time Signature Distribution (Beats per Bar)')
+axes[1, 1].set_xlabel('Time Signature')
+axes[1, 1].set_ylabel('Track Count')
+
+plt.tight_layout()
+plt.show()
+```
+
 After deduplicating to df_unique and adding duration_min, we moved from data auditing to feature preparation for clustering and modeling. No external table joins were needed, as all variables already resided in the track table. We selected the 10 continuous audio and duration features (acousticness, danceability, duration_ms, energy, instrumentalness, liveness, loudness, speechiness, tempo, and valence), standardized them with StandardScaler so features with different units and scales contribute comparably to distance calculations. The scaled feature matrix was saved to spotify_cluster_scaled.csv for downstream clustering.
 
 ```{python}
-from sklearn.preprocessing import StandardScaler
 features = ["acousticness", "danceability", "duration_ms", "energy", "instrumentalness", "liveness", "loudness", "speechiness", "tempo", "valence"]
 X = df_unique[features].copy()
 scaler = StandardScaler()
@@ -78,8 +164,418 @@ df_scaled = pd.DataFrame(
     index=df_unique.index
 )
 
+df_unique.to_csv("spotify_cluster_unique.csv", index=False)
 df_scaled.to_csv("spotify_cluster_scaled.csv", index=False)
 print("Cleaned dataset:", df_unique.shape)
 print("Scaled dataset:", df_scaled.shape)
 print(df_scaled.head())
 ```
+
+# 4. METHODS
+
+## 4.1 K-MEANS METHODS
+
+K-Means was employed as an unsupervised machine learning technique to identify underlying musical profiles within the Spotify dataset. Unlike logistic and linear regression, clustering does not require a predefined response variable, allowing for the identification of patterns across combinations of musical characteristics rather than directly modeling popularity. The objective of this analysis was to determine whether songs could be grouped into interpretable musical profiles and whether membership in these groups was associated with popularity. K-Means was specifically selected because of its computational scalability, interpretability, and suitability for numerical data. The clustering input consisted of a matrix with 89,741 rows and 10 columns, with each row representing a unique song and each column representing a standardized audio feature. These features included acousticness, danceability, duration, energy, instrumentalness, liveness, loudness, speechiness, tempo, and valence. Popularity and genre were deliberately excluded to prevent circular reasoning in subsequent popularity comparisons and allow musical profiles to emerge independently of established genre classifications. All ten features were standardized using StandardScaler from scikit-learn to prevent differences in numerical scales from disproportionately influencing Euclidean distance calculations.
+
+K-Means partitions N observations into K nonoverlapping clusters by minimizing the within-cluster sum of squared distances, also known as inertia. The algorithm initially selects K centroids, assigns each observation to its nearest centroid using Euclidean distance, and recalculates each centroid as the mean feature vector of its assigned observations. The assignment and update steps are repeated until a stopping criterion is reached. The model was implemented using KMeans from the scikit-learn Python library with k-means++ initialization, which favors the selection of spatially dispersed initial centroids. Because K-Means does not guarantee a globally optimal solution, each candidate model was fitted using ten different centroid initializations (n_init = 10), retaining the solution with the lowest inertia. A random seed of 42 was used to ensure reproducibility. Candidate values of K ranged from 2 to 10, with the final number of clusters determined by comparing inertia and silhouette scores.
+
+To measure inertia, the elbow method was used to identify diminishing improvement in within-cluster compactness as K increased. The silhouette score measures how similar observations are to their assigned cluster relative to neighboring clusters. Higher values indicate stronger separation. To find the adjusted rand index (ARI) the cluster assignments were compared across different random seeds to evaluate stability. An ARI approaching 1 indicates nearly identical assignments. Robustness was evaluated by excluding loudness and removing tracks in the highest 1% of duration. Popularity comparisons were also repeated after excluding songs with zero popularity scores. 
+
+Of the nine candidate K-Means configurations evaluated, the two-cluster model achieved the highest silhouette score of 0.254. It was found that inertia consistently decreased as the number of clusters increase, but the elbow plot did not reveal a definitive optimal value of K. K = 2 produced the highest silhouette score of 0.254 among the nine candidate configurations, visualized in the two line plots below. Because of this, the two-cluster model was selected for further analysis. Repeated clustering across different random seeds produced a mean Adjusted Rand Index (ARI) of 0.9961, and despite relatively weak cluster separation, cluster assignments were highly consistent across initializations. 
+
+```{python}
+df = pd.read_csv("spotify_cluster_unique.csv")
+X = pd.read_csv("spotify_cluster_scaled.csv")
+
+k_values = range(2, 11)
+inertias = []
+silhouette_scores = []
+models = {}
+
+for k in k_values:
+    model = KMeans(
+        n_clusters=k,
+        random_state=42,
+        n_init=10
+    )
+    labels = model.fit_predict(X)
+    inertia = model.inertia_
+    silhouette = silhouette_score(
+        X,
+        labels,
+        sample_size=5000,
+        random_state=42
+    )
+    inertias.append(inertia)
+    silhouette_scores.append(silhouette)
+    models[k] = model
+    print(
+        f"K = {k} | "
+        f"Inertia = {inertia:.2f} | "
+        f"Silhouette = {silhouette:.4f}"
+    )
+
+# Visualization of these results
+fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+
+# Elbow plot
+axes[0].plot(
+    k_values,
+    inertias,
+    marker="o",
+    color="#1DB954",
+    linewidth=2
+)
+axes[0].set_title("Elbow Method for K-Means")
+axes[0].set_xlabel("Number of Clusters (K)")
+axes[0].set_ylabel("Within-Cluster Sum of Squares")
+axes[0].set_xticks(list(k_values))
+
+# Silhouette plot
+axes[1].plot(
+    k_values,
+    silhouette_scores,
+    marker="o",
+    color="#191414",
+    linewidth=2
+)
+
+axes[1].set_title("Silhouette Score by Number of Clusters")
+axes[1].set_xlabel("Number of Clusters (K)")
+axes[1].set_ylabel("Silhouette Score")
+axes[1].set_xticks(list(k_values))
+
+plt.tight_layout()
+plt.show()
+
+```
+
+## 4.2 LOGISTIC REGRESSION METHODS
+
+Logistic regression was used as a supervised classification technique to investigate whether musical characteristics could distinguish songs with higher popularity from those with lower popularity. Logistic regression predicts the probability that a song belongs to a specific category.
+
+To create a binary variable, songs were classified using the median popularity score of the training dataset, which was 33 on a scale from 0 to 100. Songs with popularity scores below 33 were assigned to the lower-popularity category (0), while songs with scores of 33 or higher were assigned to the higher-popularity category (1). This threshold was selected to create approximately balanced groups for classification. These categories represent relative popularity within the existing dataset rather than independently verified viral status.
+
+The following same ten numerical audio features were selected as explanatory variables.
+
+```{python}
+fig, axes = plt.subplots(4, 3, figsize=(15, 16))
+axes = axes.flatten()
+CONTINUOUS_FEATURES = [
+    'popularity', 'duration_min', 'danceability', 'energy',
+    'loudness', 'speechiness', 'acousticness',
+    'instrumentalness', 'liveness', 'valence' 
+    # included 'tempo' on slides, but not here beause it wasn't included in the model 
+]
+for idx, col in enumerate(CONTINUOUS_FEATURES):
+    ax = axes[idx]
+    series = df_unique[col].dropna()
+    # clip extreme duration outliers (> 12 min) purely for visual readability
+    if col == 'duration_min':
+        series = series[series <= 12]
+        xlabel = 'duration_min (clipped at 12 min)'
+    else:
+        xlabel = col
+
+    ax.hist(series, bins=40, color=C_TEAL, edgecolor=C_NAVY, alpha=0.85)
+    mean_val = series.mean()
+    med_val = series.median()
+    ax.axvline(mean_val, color=C_NAVY, linestyle='--', linewidth=1.8, label=f'Mean: {mean_val:.2f}')
+    ax.axvline(med_val, color=C_GREEN, linestyle='-', linewidth=1.8, label=f'Median: {med_val:.2f}')
+    ax.set_title(f'Distribution of {col}')
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel('Track Count')
+    ax.legend(fontsize=8)
+axes[-1].axis('off')
+fig.suptitle('Continuous Feature Distributions (Unique Tracks)', fontsize=14, y=1.01)
+plt.tight_layout()
+plt.show()
+```
+
+The dataset was divided into 80% training data and 20% testing data using a random seed of 42. Numerical features were standardized using statistics calculated exclusively from the training subset to prevent leakage.
+
+Two logistic regression models were developed using scikit-learn. The first model included only the ten audio features and served as the baseline. The second model incorporated genre and explicit-content status in addition to the audio features. Genre was represented using binary indicator variables, and explicit-content status was encoded as a binary variable.
+
+Both models estimated the probability that a song belonged to the higher-popularity category. A default probability threshold of 0.50 was used to convert predicted probabilities into binary classifications. Predicted probabilities of at least 0.50 were assigned to the higher-popularity category, while lower probabilities were assigned to the lower-popularity category.
+
+Classification performance was evaluated using accuracy, receiver operating characteristic area under the curve (ROC-AUC), and 2 confusion matrices. Accuracy measures the proportion of correctly classified observations, while ROC-AUC evaluates the model's ability to distinguish between the two categories across different probability thresholds. Confusion matrices were used to examine the number of true positives, true negatives, false positives, and false negatives. Comparing the two models allowed us to assess whether genre and explicit-content status provided additional predictive information beyond audio characteristics.
+
+
+# 5. RESULTS
+
+The final K-Means model partitioned the dataset into two distinct musical profiles, characterized primarily by differences in energy, acousticness, and loudness. The first profile, Cluster 1, was High Energy and Rhythmic songs. This consisted of 67,499 tracks with higher energy, loudness, tempo, and danceability. The second profile, Cluster 2, was Acoustic and Mellow songs. This cluster had 22,242 tracks and was characterized by higher acousticness and instrumentalness and lower energy. For example, tracks in the respective genres Heavy Metal and Chicago House each made up 1.5% of Cluster 1 but only 0.1% of Cluster 2. On the other hand, tracks in the respective genres Ambient and Sleep made up just 0.1% of Cluster 1 but 4.1% and 4.3% of Cluster 2. It is important to note that even though genre was excluded from the criteria used to form the clusters, these genre patterns still emerged. The first two principal components explained 44.12% of the total variation in the standardized audio features.
+
+```{python}
+
+best_k = 2
+kmeans = models[best_k]
+
+df["cluster"] = kmeans.labels_ + 1
+X_clustered = X.copy()
+X_clustered["cluster"] = df["cluster"]
+cluster_sizes = df["cluster"].value_counts().sort_index()
+
+cluster_summary = pd.DataFrame({
+    "Number of Songs": cluster_sizes,
+    "Percentage": cluster_sizes / len(df) * 100
+})
+
+display(cluster_summary.round(2))
+
+cluster_centers = pd.DataFrame(
+    kmeans.cluster_centers_,
+    columns=features,
+    index=range(1, best_k + 1)
+)
+
+cluster_centers.index.name = "Cluster"
+display(cluster_centers.round(2))
+
+plt.figure(figsize=(13, 6))
+sns.heatmap(
+    cluster_centers.T,
+    annot=True,
+    fmt=".2f",
+    cmap="RdBu_r",
+    center=0,
+    linewidths=0.5,
+    cbar_kws={"label": "Standardized Feature Value"}
+)
+plt.title("Musical Characteristics of Spotify Song Clusters")
+plt.xlabel("Cluster")
+plt.ylabel("Audio Feature")
+
+plt.tight_layout()
+plt.show()
+
+data = cluster_centers.T
+fig, ax = plt.subplots(figsize=(13, 6))
+
+im = ax.imshow(
+    data.values,
+    cmap="RdBu_r",
+    vmin=-np.max(np.abs(data.values)),
+    vmax=np.max(np.abs(data.values)),
+    aspect="auto",
+)
+
+ax.set_xticks(np.arange(len(data.columns)))
+ax.set_xticklabels(data.columns)
+ax.set_yticks(np.arange(len(data.index)))
+ax.set_yticklabels(data.index)
+
+# White gridlines between cells
+ax.set_xticks(np.arange(-0.5, len(data.columns), 1), minor=True)
+ax.set_yticks(np.arange(-0.5, len(data.index), 1), minor=True)
+ax.grid(which="minor", color="white", linestyle="-", linewidth=1.5)
+ax.tick_params(which="minor", bottom=False, left=False)
+
+# Annotate each cell with its value
+for i in range(data.shape[0]):
+    for j in range(data.shape[1]):
+        ax.text(j, i, f"{data.iloc[i, j]:.2f}", ha="center", va="center", color="black", fontsize=9)
+
+fig.colorbar(im, ax=ax, label="Standardized Feature Value")
+ax.set_title("Musical Characteristics of Spotify Song Clusters")
+ax.set_xlabel("Cluster")
+ax.set_ylabel("Audio Feature")
+
+plt.tight_layout()
+plt.show()
+```
+
+The High Energy and Rhythmic cluster exhibited slightly higher mean and median popularity than the Acoustic and Mellow cluster. Although the Kruskal-Wallis test indicated a statistically significant difference in popularity distributions (339.6484), the rank-based effect size was extremely small (0.0038). 
+
+```{python}
+plt.figure(figsize=(11, 6))
+
+sns.boxplot(
+    data=df,
+    x="cluster",
+    y="popularity",
+    hue="cluster",
+    palette="tab10",
+    legend=False,
+    showmeans=True
+)
+
+plt.title("Spotify Popularity Distribution by Musical Cluster")
+plt.xlabel("Cluster")
+plt.ylabel("Spotify Popularity Score (0–100)")
+plt.ylim(-2, 102)
+
+plt.tight_layout()
+plt.show()
+```
+
+Additional sensitivity analyses were conducted to assess the robustness of cluster assignments and the observed differences in popularity. The findings remained consistent 99.961% of the time under alternative random seeds, 96.73% of the time when removing the longest 1% of the tracks, and 80.74% of the time when excluding loudness. Additionally, the popularity difference decreased by approximately 38.6% after excluding zero-popularity tracks, although the direction of the association remained unchanged.
+
+## 5.2 LOGISTIC REGRESSION RESULTS
+
+Logistic regression was conducted to examine the ability of musical characteristics to classify songs into higher and lower popularity categories. The audio-only model was compared with an extended model incorporating genre and explicit-content status.
+
+```{python}
+X = df_unique[features].copy()
+y = df_unique["popularity"]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y,
+    test_size=0.2,
+    random_state=42
+)
+
+scaler = StandardScaler()
+X_train_scaled = pd.DataFrame(
+    scaler.fit_transform(X_train),
+    columns=features,
+    index=X_train.index
+)
+X_test_scaled = pd.DataFrame(
+    scaler.transform(X_test),
+    columns=features,
+    index=X_test.index
+)
+
+threshold = y_train.median()
+y_train_binary = (y_train >= threshold).astype(int)
+y_test_binary = (y_test >= threshold).astype(int)
+
+log_model = LogisticRegression(max_iter=1000)
+log_model.fit(X_train_scaled, y_train_binary)
+y_pred = log_model.predict(X_test_scaled)
+
+X_train_extended = X_train_scaled.copy()
+X_test_extended = X_test_scaled.copy()
+
+X_train_extended["explicit"] = df_unique.loc[X_train.index, "explicit"].astype(int)
+X_test_extended["explicit"] = df_unique.loc[X_test.index, "explicit"].astype(int)
+
+train_genres = pd.get_dummies(
+    df_unique.loc[X_train.index, "track_genre"], prefix="genre", dtype=int
+)
+test_genres = pd.get_dummies(
+    df_unique.loc[X_test.index, "track_genre"], prefix="genre", dtype=int
+).reindex(columns=train_genres.columns, fill_value=0)
+
+X_train_extended = pd.concat([X_train_extended, train_genres], axis=1)
+X_test_extended = pd.concat([X_test_extended, test_genres], axis=1)
+
+log_model_extended = LogisticRegression(max_iter=1000)
+log_model_extended.fit(X_train_extended, y_train_binary)
+y_pred_extended = log_model_extended.predict(X_test_extended)
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.8))
+display_labels = ["Pred: Not Viral", "Pred: Viral"]
+
+ConfusionMatrixDisplay.from_predictions(
+    y_test_binary,
+    y_pred,
+    display_labels=display_labels,
+    cmap="Blues",
+    ax=axes[0],
+)
+axes[0].set_title("Original Model")
+axes[0].set_yticks([0, 1])
+axes[0].set_yticklabels(["Actual: Not Viral", "Actual: Viral"])
+axes[0].set_xlabel("Predicted Label")
+axes[0].set_ylabel("True Label")
+
+ConfusionMatrixDisplay.from_predictions(
+    y_test_binary,
+    y_pred_extended,
+    display_labels=display_labels,
+    cmap="Purples",
+    ax=axes[1],
+)
+axes[1].set_title("Extended Model")
+axes[1].set_yticks([0, 1])
+axes[1].set_yticklabels(["Actual: Not Viral", "Actual: Viral"])
+axes[1].set_xlabel("Predicted Label")
+axes[1].set_ylabel("True Label")
+
+fig.suptitle("Confusion Matrix Comparison")
+plt.tight_layout()
+plt.show()
+```
+
+The audio-only logistic regression achieved an accuracy of 57.26% and a ROC-AUC of 0.607. These results indicate relatively weak discrimination between songs above and below the median popularity score. The confusion matrix showed that the model correctly classified 4,032 lower-popularity songs and 6,246 higher-popularity songs. However, it incorrectly classified 4,755 lower-popularity songs as higher-popularity and 2,916 higher-popularity songs as lower popularity.
+
+The extended logistic regression model demonstrated substantially improved classification performance. Accuracy increased to approximately 78.15%, while ROC-AUC increased to 0.863. The confusion matrix showed 6,808 correctly classified lower-popularity songs and 7,219 correctly classified higher-popularity songs. False positives decreased to 1,979, and false negatives decreased to 1,943.
+
+Compared with the audio-only model, the extended model improved classification accuracy by approximately 20.9%. The increase in ROC-AUC from 0.607 to 0.863 also indicates a considerable improvement in the model's ability to distinguish between higher and lower popularity songs across classification thresholds.
+
+```{python}
+coefficients = pd.DataFrame({
+    "Feature": features,
+    "Coefficient": log_model.coef_[0]
+})
+
+coefficients["Odds Ratio"] = np.exp(
+    coefficients["Coefficient"]
+)
+
+coefficients = coefficients.sort_values("Coefficient")
+print(coefficients)
+
+
+plt.figure(figsize=(9, 5))
+plt.barh(
+    coefficients["Feature"],
+    coefficients["Coefficient"]
+)
+
+plt.axvline(0, color="black")
+plt.xlabel("Logistic Regression Coefficient")
+plt.title("Audio Features Associated with Higher Popularity")
+
+plt.show()
+```
+
+The coefficients from the audio-only logistic regression were examined to identify the direction of the relationships between individual musical characteristics and the probability of higher popularity. Danceability exhibited the strongest positive coefficient, indicating an association with greater odds of belonging to the viral category. Instrumentalness exhibited the strongest negative coefficient, indicating an association with lower odds of higher popularity. These relationships were observed while accounting for the other audio characteristics included in the model.
+
+These results demonstrate that numerical audio features alone provide limited classification performance, while adding genre and explicit-content status substantially improves the ability to distinguish between songs with relatively higher and lower popularity scores.
+
+# 6. CONCLUSION AND LIMITATIONS
+
+This project investigated whether measurable audio characteristics could help explain Spotify popularity and whether songs with similar musical characteristics differed in popularity. 
+
+The clustering analysis identified two musical profiles using ten standardized audio features. The two-cluster solution had the highest silhouette score among the test models, and the cluster assignments remained highlight consistent when compared across different random seeds. 
+
+These results suggest that the selected model provides a reproducible way to organize the songs in the dataset. However, the silhouette score (0.254) indicates that the clusters are not strongly separated, meaning that the results should be interpreted as broad musical profiles rather than sharply defined categories. 
+
+The popularity comparison revealed a difference between the two clusters as well. Cluster 1 had a mean popularity score of approximately 33.97, compared with 30.86 for Cluster 2. Although this difference suggests that musical profiles are associated with popularity, it is negligibly small compared with the range of popularity scores in the dataset. This is important because it emphasizes the difference between identifying patterns and predicted outcomes. Musical characteristics can help describe groups of songs that differ in their popularity, but this does not mean that these characteristics can accurately predict the popularity of an individual song. 
+
+The results also suggest that popularity is likely influenced by factors beyond the audio characteristics that were analyzed in this project, such as artist recognition, marketing, playlist placement, release timing, and listener preferences, which may all contribute to popularity. These factors were not included in the clustering analysis, so the observed relationships should not be interpreted as a complete explanation of Spotify popularity. 
+
+The regression analysis provides a complementary perspective by examining the relationship between individual audio features and popularity. Its results should be interpreted alongside the clustering analysis to determine whether individual features provide useful information beyond the broader musical profiles.
+
+However, when the genre and explicitness were incorporated into the model, the R² increased to 0.320 and the RMSE decreased to 16.851. This improvement suggests that incorporating information beyond just numerical audio characteristics can improve the prediction of song popularity. Nevertheless, a substantial proportion of the variation in popularity remained unexplained. When combined, the regression and clustering results suggest that audio characteristics are useful for identifying musical patterns and associations. However, they are insufficient on their own to accurately predict Spotify popularity. 
+
+The project also has limitations related to the dataset and modeling choices. The dataset was obtained from Kaggle, and the exact collection period and original data source need to be documented. Additionally, because this data only represnets music from 2024 and prior, the results may not generalize to songs released in other periods. 
+
+The analysis is also limited by the selected features. Audio characteristics provide useful information about a song’s sound, but they do not capture every aspect of the listening experience. Lyrics, cultural context, artist popularity, marketing, and playlist exposure may influence popularity but were not included in the clustering model. 
+
+Finally, the popularity score itself should be interpreted carefully. It is a measure provided within the dataset, and its exact meaning measures popularity within Spotify's platforms. Therefore, the results should not be treated as a universal ranking of musical quality or listener preference. This report is not generalizable beyond Spotify.
+
+However, despite these limitations, the analysis still demonstrates how unsupervised learning and regression can be used together to investigate a real-world question. Clustering identifies broad patterns in musical characteristics, while regression provides a baseline for evaluating their relationship with overall popularity. 
+
+This project examined the extent to which Spotify popularity can be understood using measurable audio characteristics. Through exploratory analysis, regression modeling, and K-Means clustering, we investigated both the relationship between individual musical features and popularity and the differences between broader musical profiles.
+
+The clustering analysis identified two groups of songs based on ten standardized audio features. The two-cluster model had the highest silhouette score among the tested alternatives and remained highly consistent across different random seeds.
+
+The popularity comparison showed that the two clusters differed in their average popularity scores. Cluster 1 had a mean popularity of approximately 33.97, compared with 30.86 for Cluster 2. This indicates that musical profiles are associated with some differences in popularity, although the difference is relatively modest.
+
+The findings suggest that audio characteristics can provide useful information about the structure of a music dataset and may help explain some variation in popularity. However, they do not establish that musical characteristics alone determine popularity or that a particular musical profile guarantees success.
+
+Future research could build on this project by incorporating additional variables, such as artist popularity, release year, genre, and playlist exposure. These variables could help determine whether audio characteristics provide useful predictive information beyond other factors associated with popularity. Overall, our project demonstrates that data science can reveal meaningful patterns in music while also showing the limits of using audio characteristics to explain a complex outcome such as popularity.
+
+# 7. REPRODUCIBILITY AND DISCLOSURE
+All data preparation, statistical analyses, machine learning models, and visualizations were conducted using Python within either Jupyter Notebook or Virtual Studio Code. The packages used were pandas, NumPy, scikit-learn, SciPy, Matplotlib, and Seaborn. 
+
+The Spotify Tracks Dataset was obtained from Kaggle, published by Maharshi Pandya, and accessed on November 16, 2026. The original dataset contained 114,000 observations, which were reduced to 89,741 unique tracks following data cleaning. All preprocessing, modeling, evaluation, and visualization procedures are documented in the accompanying Python notebooks. Fixed random seeds were used where applicable to improve computational reproducibility. All individual analysis notebooks were successfully executed from fresh kernels to verify that their results could be reproduced independently.
+
+The project was completed collaboratively, with each group member responsible for a different component of the analysis. Arushi Raizada conducted the K-Means clustering analysis, Prisha Gautam conducted the logistic regression analysis, Joy Su developed the exploratory data visualizations and authored the first three sections, and Smriti Kanan conducted the linear regression analysis. All analytical results were generated through the execution of Python code and reviewed by the project team. 
+
+# REFERENCES
+Pandya, M. (n.d.). Spotify tracks dataset [Data set]. Kaggle. Retrieved November 16, 2026, from https://www.kaggle.com/datasets/maharshipandya/-spotify-tracks-dataset
+
