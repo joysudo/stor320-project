@@ -36,9 +36,13 @@ The question of what predicts popularity is loaded, but not without statistical 
 
 To answer the question of widespread streaming appeal, we investigate tracks listed on an industry-leading streaming platform. Our study seeks to address the question: To what extent can a song's popularity on Spotify be predicted using its acoustic and structural characteristics?
 
+This question, upon further investigation, involves two subcomponents as per this analysis: 
+a. Whether musical characteristics can identify broad musical profiles associated with popularity.
+b. Whether musical characteristics can classify songs into relatively higher- and lower-popularity categories.
+
 # 2. DATA AND PROVENANCE
 
-The analysis utilizes a publicly available Spotify dataset obtained via Kaggle. Creators and maintainers initially compiled the dataset via the Spotify Web API, scraping the maximum number (1,000) of tracks across each of Spotify’s 114 seed genres. The compilation fetched track-level metadata via Spotify’s inbuilt /audio-features endpoint, providing access to 20 audio characteristics and structural metadata. Such data is publicly collected and licensed via the Open Data Commons Open Database License (ODbL) v1.0. The observational unit of the dataset is the individual Spotify track, uniquely identified by track_id after deduplication across overlapping genre lists.
+The analysis utilizes a publicly available Spotify dataset obtained via Kaggle. The creator, Maharshi Pandya, compiled the dataset via the Spotify Web API, scraping the maximum number (1,000) of tracks across each of Spotify’s 114 seed genres in a replicatable series. The compilation fetched track-level metadata via Spotify’s inbuilt /audio-features endpoint, providing access to 20 audio characteristics and structural metadata. Such data is publicly collected and licensed via the Open Data Commons Open Database License (ODbL) v1.0. The observational unit of the dataset is the individual Spotify track, uniquely identified by track_id after deduplication across overlapping genre lists. This data is a snapshot of Spotify tracks as of 2022; new songs have not been added since, making songs published in or before 2022 the generalizable period.
 
 The coverage spans 114,000 initial track records across 114 genres, eventually narrowed to 89,740 unique tracks. The /audio-features endpoint fetches a variety of audio characteristics as variables: danceability, energy, acousticness, loudness, tempo, valence, speechiness, instrumentalness, and liveness. Spotify computes each of these values upon song upload, relying on algorithms to calculate an index. In addition, structural and descriptive metadata is preserved, including duration_ms, key, mode, time_signature, explicit_content, track_genre, artists, album_name, and track_name.
 
@@ -91,6 +95,8 @@ df = df.dropna()
 ```
 
 Duplicates were excluded/dropped based on unique track_id, yielding 89,740 rows (~78.7% of raw rows). In addition, duration_min was created from duration_ms. This should not impact strength of results or type of conclusions. Instead, we include it for easier human readability and understanding.
+
+Because some tracks appeared under multiple genre classifications, we tested whether the choice of genre retained affected our results. We applied several deduplication strategies, including alphabetical ordering, randomized genre priority, and alternative genre-priority orderings. Across these approaches, the resulting analyses and model performance remained relatively consistent. This suggests that our findings were not driven at any point by the particular genre-selection rule used during deduplication. For reproducibility, the final analysis used the following code.
 
 ```{python}
 # deduplication
@@ -277,11 +283,13 @@ plt.show()
 
 ```
 
+
+
 ## 4.2 LOGISTIC REGRESSION METHODS
 
 Logistic regression was used as a supervised classification technique to investigate whether musical characteristics could distinguish songs with higher popularity from those with lower popularity. Logistic regression predicts the probability that a song belongs to a specific category.
 
-To create a binary variable, songs were classified using the median popularity score of the training dataset, which was 33 on a scale from 0 to 100. Songs with popularity scores below 33 were assigned to the lower-popularity category (0), while songs with scores of 33 or higher were assigned to the higher-popularity category (1). This threshold was selected to create approximately balanced groups for classification. These categories represent relative popularity within the existing dataset rather than independently verified viral status.
+To create a binary variable, songs were classified using the median popularity score of the training dataset, which was 33 on a scale from 0 to 100. Songs with popularity scores below 33 were assigned to the lower-popularity category (0), while songs with scores of 33 or higher were assigned to the higher-popularity category (1). This threshold was selected to create approximately balanced groups for classification. These categories represent relative popularity within the existing dataset rather than independently verified viral status. The term "viral" is occasionally used for simplicity within this paper, but should be regarded as a deliberately simplified term for being "above the dataset's median popularity score." 
 
 The following same ten numerical audio features were selected as explanatory variables. (Popularity cannot be an explanatory variable for itself, but is plotted for visual purposes.)
 
@@ -329,6 +337,8 @@ Classification performance was evaluated using accuracy, receiver operating char
 
 
 # 5. RESULTS
+
+## 5.1 K-MEANS RESULTS
 
 The final K-Means model partitioned the dataset into two distinct musical profiles, characterized primarily by differences in energy, acousticness, and loudness. The first profile, Cluster 1, was High Energy and Rhythmic songs. This consisted of 67,497 tracks with higher energy, loudness, tempo, and danceability. The second profile, Cluster 2, was Acoustic and Mellow songs. This cluster had 22,243 tracks and was characterized by higher acousticness and instrumentalness and lower energy. For example, tracks in the respective genres Heavy Metal and Chicago House each made up 1.5% of Cluster 1 but only 0.1% of Cluster 2. On the other hand, tracks in the respective genres Ambient and Sleep made up just 0.1% of Cluster 1 but 4.1% and 4.3% of Cluster 2. It is important to note that even though genre was excluded from the criteria used to form the clusters, these genre patterns still emerged. The first two principal components explained 44.12% of the total variation in the standardized audio features.
 
@@ -379,18 +389,6 @@ plt.show()
 ```
 
 The High Energy and Rhythmic cluster exhibited slightly higher mean and median popularity than the Acoustic and Mellow cluster. Although the Kruskal-Wallis test indicated a statistically significant difference in popularity distributions, the rank-based effect size was extremely small. 
-
-```{python}
-c1_pop = df_unique.loc[df_unique["cluster"] == 1, "popularity"]
-c2_pop = df_unique.loc[df_unique["cluster"] == 2, "popularity"]
-kw_stat, kw_p = kruskal(c1_pop, c2_pop)
-
-print(
-    "Cluster 1 mean/median:", round(c1_pop.mean(), 2), "/", round(c1_pop.median(), 2),
-    "| Cluster 2 mean/median:", round(c2_pop.mean(), 2), "/", round(c2_pop.median(), 2),
-)
-print("Kruskal-Wallis stat:", round(kw_stat, 4), "| p-value:", kw_p)
-```
 
 ```{python}
 #| echo: false
@@ -562,33 +560,19 @@ These results demonstrate that numerical audio features alone provide limited cl
 
 This project investigated whether measurable audio characteristics could help explain Spotify popularity and whether songs with similar musical characteristics differed in popularity. 
 
-The clustering analysis identified two musical profiles using ten standardized audio features. The two-cluster solution had the highest silhouette score among the test models, and the cluster assignments remained highly consistent when compared across different random seeds. 
+The clustering analysis identified two musical profiles using ten standardized audio features. The two-cluster solution had the highest silhouette score among the test models, and the cluster assignments remained highly consistent when compared across different random seeds. These results suggest that the selected model provides a reproducible way to organize the songs in the dataset, meaning recognizable groupings may exist in the data. However, the low silhouette score (0.250) indicates that these reproducible clusters are not strongly separated. Rather, Cluster 1 had a mean popularity score of approximately 33.97, compared with 30.86 for Cluster 2. 
 
-These results suggest that the selected model provides a reproducible way to organize the songs in the dataset. However, the silhouette score (0.250) indicates that the clusters are not strongly separated, meaning that the results should be interpreted as broad musical profiles rather than sharply defined categories. 
+This suggests that, although groups with different audio characteristics may exist, membership in one group rather than the other does not correspond to a substantial difference in popularity. In other words, even if identifying these groups helps describe patterns in the dataset, it still fails to prove that that those patterns explain or predict large increases in popularity. Although the profiles' difference in popularity is statistically significant, it is realistically negligibly small compared with the range of popularity scores in the dataset. These weak results may also suggest that popularity is likely influenced by factors beyond the audio characteristics that were analyzed in this project.
 
-The popularity comparison revealed a difference between the two clusters as well. Cluster 1 had a mean popularity score of approximately 33.97, compared with 30.86 for Cluster 2. Although this difference suggests that musical profiles are associated with popularity, it is negligibly small compared with the range of popularity scores in the dataset. This is important because it emphasizes the difference between identifying patterns and predicted outcomes. Musical characteristics can help describe groups of songs that differ in their popularity, but this does not mean that these characteristics can accurately predict the popularity of an individual song. 
+The regression analysis provides a complementary perspective which may complement this K-Means analysis. Including structural characteristics, such as genre and explicit-content status, alongside audio features drastically boosted the accuracy of our model, supporting an overall conclusion that audio characteristics by themselves do not reliably predict whether a song will become popular. This anecdotally rings true: there are tens of thousands of songs with similarly happy, energetic, or danceable audio profiles, yet some become viral hits while others receive relatively little attention. Popularity depends on much more than how a song sounds, including its genre, cultural context, marketing, artist recognition, playlist placement, release timing, and audience reception. The substantial improvement in model performance when structural characteristics were included suggests that these additional dimensions provide important predictive information that audio features alone cannot capture. In other words, a song can sound like a hit without actually becoming one.
 
-The results also suggest that popularity is likely influenced by factors beyond the audio characteristics that were analyzed in this project, such as artist recognition, marketing, playlist placement, release timing, and listener preferences, which may all contribute to popularity. These factors were not included in the clustering analysis, so the observed relationships should not be interpreted as a complete explanation of Spotify popularity. 
+The project also has limitations related to the dataset and modeling choices. The dataset obtained only represents music from 2022 and prior, meaning the results may not generalize to songs released in other periods (including the present day of 2026). 
 
-The regression analysis provides a complementary perspective by examining the relationship between individual audio features and popularity. Its results should be interpreted alongside the clustering analysis to determine whether individual features provide useful information beyond the broader musical profiles. A proportion of the variation in popularity remains unexplained. When combined, the regression and clustering results suggest that audio characteristics are useful for identifying musical patterns and associations. However, they are insufficient on their own to accurately predict Spotify popularity. 
+Within this dataset, even that described as "audio characteristics" is not all-inclusive. The audio indices and metrics computed by Spotify provide useful information about a song’s sound, but they do not capture every aspect of the listening experience. For future analysis, lyrics could be an interesting column to add, as they represent a variable both easy to web-scrape and rife with opportunities for language processing analysis.
 
-The project also has limitations related to the dataset and modeling choices. The dataset was obtained from Kaggle, and the exact collection period and original data source need to be documented. Additionally, because this data only represnets music from 2024 and prior, the results may not generalize to songs released in other periods. 
+Finally, the popularity score itself should be interpreted carefully. As a Spotify-computed metric, its generalizability is limited to popularity on the Spotify platform. Therefore, the results should not be treated as a universal ranking of musical quality or listener preference. Each of Spotify's other computed metrics (not metadata) are distinct to the platform's methods of computation. Features such as "danceability" will always remain inherently debatable. 
 
-The analysis is also limited by the selected features. Audio characteristics provide useful information about a song’s sound, but they do not capture every aspect of the listening experience. Lyrics, cultural context, artist popularity, marketing, and playlist exposure may influence popularity but were not included in the clustering model. 
-
-Finally, the popularity score itself should be interpreted carefully. It is a measure provided within the dataset, and its exact meaning measures popularity within Spotify's platforms. Therefore, the results should not be treated as a universal ranking of musical quality or listener preference. This report is not generalizable beyond Spotify.
-
-However, despite these limitations, the analysis still demonstrates how unsupervised learning and regression can be used together to investigate a real-world question. Clustering identifies broad patterns in musical characteristics, while regression provides a baseline for evaluating their relationship with overall popularity. 
-
-This project examined the extent to which Spotify popularity can be understood using measurable audio characteristics. Through exploratory analysis, regression modeling, and K-Means clustering, we investigated both the relationship between individual musical features and popularity and the differences between broader musical profiles.
-
-The clustering analysis identified two groups of songs based on ten standardized audio features. The two-cluster model had the highest silhouette score among the tested alternatives and remained highly consistent across different random seeds.
-
-The popularity comparison showed that the two clusters differed in their average popularity scores. Cluster 1 had a mean popularity of approximately 33.97, compared with 30.86 for Cluster 2. This indicates that musical profiles are associated with some differences in popularity, although the difference is relatively modest.
-
-The findings suggest that audio characteristics can provide useful information about the structure of a music dataset and may help explain some variation in popularity. However, they do not establish that musical characteristics alone determine popularity or that a particular musical profile guarantees success.
-
-Future research could build on this project by incorporating additional variables, such as artist popularity, release year, genre, and playlist exposure. These variables could help determine whether audio characteristics provide useful predictive information beyond other factors associated with popularity. Overall, our project demonstrates that data science can reveal meaningful patterns in music while also showing the limits of using audio characteristics to explain a complex outcome such as popularity.
+Ultimately, our findings show that musical characteristics provide a useful way to identify broad patterns and relationships within Spotify's music catalog, but they offer only a limited explanation of why some songs become more popular than others. Songs may share similar musical profiles without achieving similar levels of success. To oversimplify, impersonating Lady Gaga's sound does not award one with a hit overnight. Including additional structural information greatly improves our ability to distinguish between songs with higher and lower popularity, but even these factors do not provide a complete explanation. Our analysis therefore highlights both the value and the limitations of using data science to understand music: we can identify meaningful patterns in how songs sound, but predicting which songs will resonate with listeners requires looking beyond the audio itself.
 
 # 7. REPRODUCIBILITY AND DISCLOSURE
 All data preparation, statistical analyses, machine learning models, and visualizations were conducted using Python within either Jupyter Notebook or Virtual Studio Code. The packages used were pandas, NumPy, scikit-learn, SciPy, Matplotlib, and Seaborn. 
