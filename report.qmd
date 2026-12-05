@@ -15,9 +15,8 @@ The coverage spans 114,000 initial track records across 114 genres, eventually n
 The dataset does not contain external drivers of popularity, including artist fanbase size, marketing budgets, playlist placements, and social media trends. Thus, any analysis is limited to popularity’s relationship with structural and audio characteristics. In addition, any model conclusion cannot account for the causation of popularity, which may generally be regarded as in part immaterial; this is a strictly correlational study. The dataset’s method of collection also must be taken into account, considering its net scraping of 1,000 tracks per genre necessarily overrepresents niche genres with low track counts. While this overcomes the effect of small sample sizes lowering test statistical power, it also means the data is not representative in its aggregate genre track counts.
 
 3. DATA AUDIT AND PREPARATION
-3. Data audit and preparation. Explain validation, missingness, cleaning, reshaping, joins, exclusions, and the decision to proceed or revise.
 
-The dataset was first audited across 114,000 rows. The dataset contains substantial cross-genre duplication as a feature, as hybrid tracks may be listed under multiple genres. With only 89,741 unique track_id values,
+The dataset was first audited across 114,000 rows. The dataset contains substantial cross-genre duplication as a feature, as hybrid tracks may be listed under multiple genres. However, the dataset contained very little missingness (1 row with missing column values). The missing row was excluded from the dataset.
 
 ```{python}
 import os
@@ -31,17 +30,25 @@ mpl.rcdefaults()
 PALETTE = ['#68fa6d', '#10a9a3', '#006eb0', '#012f80']
 C_GREEN, C_TEAL, C_BLUE, C_NAVY = PALETTE
 CUSTOM_CMAP = LinearSegmentedColormap.from_list('custom_ocean', PALETTE[::-1], N=256)
+
+# drop missing rows
 df = pd.read_csv('dataset.csv')
 if 'Unnamed: 0' in df.columns:
     df = df.drop(columns=['Unnamed: 0'])
+print("number of rows:", len(df))
+print("number of non-missing rows:", len(df.dropna()))
+df = df.dropna()
+```
 
+Duplicates were excluded/dropped based on unique track_id, yielding 89,741 rows (~78.7% of raw rows). In addition, duration_min was created from duration_ms. This should not impact strength of results or type of conclusions; it is included for readability.
+
+```{python}
 # deduplication
 df_unique = df.drop_duplicates(subset=['track_id']).copy()
 df_unique['duration_min'] = df_unique['duration_ms'] / 60000.0
 df['duration_min'] = df['duration_ms'] / 60000.0
-```
 
-```{python}
+# figure 1 (shows cardinality)
 fig, ax = plt.subplots(1, 1, figsize=(8, 5))
 counts = [len(df), df['track_id'].nunique(), df['track_name'].nunique(), df['artists'].nunique()]
 labels = ['Total Rows', 'Unique Track IDs', 'Unique Track Names', 'Unique Artists']
@@ -54,4 +61,25 @@ for bar in bars:
     ax.text(bar.get_x() + bar.get_width() / 2, h + 1500, f'{int(h):,}', ha='center', va='bottom', fontsize=9)
 plt.tight_layout()
 plt.show()
+```
+
+After deduplicating to df_unique and adding duration_min, we moved from data auditing to feature preparation for clustering and modeling. No external table joins were needed, as all variables already resided in the track table. We selected the 10 continuous audio and duration features (acousticness, danceability, duration_ms, energy, instrumentalness, liveness, loudness, speechiness, tempo, and valence), standardized them with StandardScaler so features with different units and scales contribute comparably to distance calculations. The scaled feature matrix was saved to spotify_cluster_scaled.csv for downstream clustering.
+
+```{python}
+from sklearn.preprocessing import StandardScaler
+features = ["acousticness", "danceability", "duration_ms", "energy", "instrumentalness", "liveness", "loudness", "speechiness", "tempo", "valence"]
+X = df_unique[features].copy()
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+
+df_scaled = pd.DataFrame(
+    X_scaled,
+    columns=features,
+    index=df_unique.index
+)
+
+df_scaled.to_csv("spotify_cluster_scaled.csv", index=False)
+print("Cleaned dataset:", df_unique.shape)
+print("Scaled dataset:", df_scaled.shape)
+print(df_scaled.head())
 ```
